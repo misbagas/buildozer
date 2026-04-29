@@ -15,7 +15,7 @@ from pathlib import Path
 import pexpect
 from queue import Queue, Empty
 from sys import exit, stdout, stderr, platform
-from subprocess import Popen, PIPE
+from subprocess import Popen, PIPE, list2cmdline
 from shutil import copyfile, rmtree, copytree, move, which
 import shlex
 import time
@@ -380,7 +380,10 @@ def cmd_expect(command, env, **kwargs):
 
     LOGGER.debug("Cwd {}".format(kwargs.get("cwd")))
 
-    assert platform != "win32", "pexpect.spawn is not available on Windows."
+    if platform == "win32":
+        return pexpect.popen_spawn.PopenSpawn(
+            list2cmdline(command), env=env, encoding="utf-8", **kwargs
+        )
     return pexpect.spawn(shlex.join(command), env=env, encoding="utf-8", **kwargs)
 
 

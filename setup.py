@@ -51,6 +51,7 @@ with io.open(join(curdir, "CHANGELOG.md"), encoding="utf-8") as fd:
 setup(
     name='buildozer',
     version=find_version('buildozer', '__init__.py'),
+    python_requires='>=3.8',
     description='Turns Python applications into binary packages ready for '
         'installation on a number of platforms.',
     long_description=readme + "\n\n" + changelog,
@@ -95,6 +96,8 @@ setup(
         'Programming Language :: Python :: 3.9',
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
     ],
     entry_points={
         'console_scripts': [

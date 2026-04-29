@@ -4,6 +4,10 @@ Buildozer is a development tool for turning  [Python](https://www.python.org/)
 applications into binary packages ready for installation on any of a number of
 platforms, including mobile devices.
 
+Windows support for Android builds is experimental. For the most reliable
+native workflow on Windows, set `KIVY_WIN32_ANDROID_EXPERIMENTAL=1` and use a
+recent Python installation. iOS packaging still requires macOS.
+
 The app developer provides a single "buildozer.spec" file, which describes the
 application's requirements and settings, such as title and icons. Buildozer can
 then create installable packages for Android, iOS, Windows, macOS and/or Linux.

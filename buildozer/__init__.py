@@ -289,30 +289,24 @@ class Buildozer:
 
         venv_dir = join(self.buildozer_dir, 'venv')
         if not buildops.file_exists(venv_dir):
-            venv.create(venv_dir)
+            venv.EnvBuilder(with_pip=True).create(venv_dir)
         self._venv_created = True
 
-        # read virtualenv output and parse it
-        assert sys.platform != "win32", "Can't call bash on Windows"
-        output = buildops.cmd(
-            ["bash", "-c", "source venv/bin/activate && env"],
-            get_stdout=True,
-            cwd=self.buildozer_dir,
-            env=self.environ)
         self.env_venv = self.environ.copy()
-        for line in output[0].splitlines():
-            args = line.split('=', 1)
-            if len(args) != 2:
-                continue
-            key, value = args
-            if key in ('VIRTUAL_ENV', 'PATH'):
-                self.env_venv[key] = value
+        venv_bin_dir = join(
+            venv_dir,
+            'Scripts' if sys.platform == 'win32' else 'bin'
+        )
+        self.env_venv['VIRTUAL_ENV'] = venv_dir
+        self.env_venv['PATH'] = os.pathsep.join(
+            [venv_bin_dir, self.env_venv['PATH']]
+        )
         if 'PYTHONHOME' in self.env_venv:
             del self.env_venv['PYTHONHOME']
 
         # ensure any sort of compilation will fail
-        self.env_venv['CC'] = '/bin/false'
-        self.env_venv['CXX'] = '/bin/false'
+        self.env_venv['CC'] = 'buildozer-fail-compile'
+        self.env_venv['CXX'] = 'buildozer-fail-compile'
 
     def clean_platform(self):
         self.logger.info('Clean the platform build directory')

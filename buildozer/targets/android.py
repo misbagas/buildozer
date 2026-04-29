@@ -4,8 +4,15 @@ Android target, based on python-for-android project
 
 import os
 import sys
+import warnings
+
 if sys.platform == 'win32' and not os.getenv("KIVY_WIN32_ANDROID_EXPERIMENTAL"):
-    raise NotImplementedError('Windows platform not yet working for Android')
+    warnings.warn(
+        'Windows Android support is experimental. Set '
+        'KIVY_WIN32_ANDROID_EXPERIMENTAL=1 to continue.',
+        RuntimeWarning,
+        stacklevel=2,
+    )
 
 from platform import uname
 WSL = 'microsoft' in uname()[2].lower()
