@@ -60,6 +60,7 @@ DEPRECATED_TOKENS = (('app', 'android.sdk'), )
 DEFAULT_SDK_TAG = '6514223'
 
 DEFAULT_ARCHS = ['arm64-v8a', 'armeabi-v7a']
+ANDROID_GRADLE_JAVA_MAJOR = 17
 
 MSG_P4A_RECOMMENDED_NDK_ERROR = (
     "WARNING: Unable to find recommended Android NDK for current "
@@ -299,11 +300,13 @@ class TargetAndroid(Target):
                 traceback.print_exc()
             self.adb_executable = join(self.android_sdk_dir, 'platform-tools',
                                 'adb.exe')
+            self.java_cmd = self._locate_java('java.exe')
             self.javac_cmd = self._locate_java('javac.exe')
             self.keytool_cmd = self._locate_java('keytool.exe')
         # darwin, linux, freebsd
         else:
             self.adb_executable = join(self.android_sdk_dir, 'platform-tools', 'adb')
+            self.java_cmd = self._locate_java('java')
             self.javac_cmd = self._locate_java('javac')
             self.keytool_cmd = self._locate_java('keytool')
 
@@ -333,8 +336,11 @@ class TargetAndroid(Target):
                 self.buildozer.environ['PATH'],
             ])
 
+        self._select_supported_java_home()
+
         buildops.checkbin('Git (git)', 'git')
         buildops.checkbin('Cython (cython)', 'cython')
+        buildops.checkbin('Java runtime (java)', self.java_cmd)
         buildops.checkbin('Java compiler (javac)', self.javac_cmd)
         buildops.checkbin('Java keytool (keytool)', self.keytool_cmd)
 
@@ -430,6 +436,118 @@ class TargetAndroid(Target):
             return packaging.version.parse('0')
 
         return sorted(set(candidates), key=version_key, reverse=True)
+
+    def _candidate_java_homes_from_unix(self):
+        candidates = []
+        for base_dir in ('/usr/lib/jvm', '/usr/java', '/opt/java'):
+            if not os.path.isdir(base_dir):
+                continue
+            for entry in os.listdir(base_dir):
+                candidate = join(base_dir, entry)
+                if not os.path.isdir(candidate):
+                    continue
+                if not buildops.file_exists(join(candidate, 'bin', 'javac')):
+                    continue
+                if not buildops.file_exists(join(candidate, 'bin', 'keytool')):
+                    continue
+                candidates.append(candidate)
+
+        def version_key(path):
+            name = basename(path)
+            match = re.search(r'(\d+(?:[._-]\d+)*)', name)
+            if match:
+                normalized = match.group(1).replace('_', '.').replace('-', '.')
+                return packaging.version.parse(normalized)
+            return packaging.version.parse('0')
+
+        return sorted(set(candidates), key=version_key, reverse=True)
+
+    def _candidate_java_homes_for_selection(self):
+        candidates = []
+        if platform in ('win32', 'cygwin'):
+            candidates.extend(self._candidate_java_homes())
+        else:
+            candidates.extend(self._candidate_java_homes_from_unix())
+        candidates.extend(self._candidate_java_homes_from_path())
+        return candidates
+
+    @staticmethod
+    def _extract_java_major_version(version_output):
+        patterns = (
+            r'(?:java|javac|openjdk)[^\d]*(\d+(?:\.\d+)+|\d+)',
+            r'"(\d+(?:\.\d+)+|\d+)"',
+        )
+        version = None
+        for pattern in patterns:
+            match = re.search(pattern, version_output, re.IGNORECASE)
+            if match:
+                version = match.group(1)
+                break
+        if version is None:
+            return None
+
+        parts = version.replace('_', '.').split('.')
+        try:
+            if parts[0] == '1' and len(parts) > 1:
+                return int(parts[1])
+            return int(parts[0])
+        except ValueError:
+            return None
+
+    def _java_major_version(self, java_executable):
+        if not java_executable:
+            return None
+        result = buildops.cmd(
+            [java_executable, '-version'],
+            env=self.buildozer.environ,
+            get_stdout=True,
+            get_stderr=True,
+            break_on_error=False,
+            show_output=False,
+            quiet=True,
+        )
+        version_output = '\n'.join(
+            output for output in (result.stdout, result.stderr) if output
+        )
+        return self._extract_java_major_version(version_output)
+
+    def _select_supported_java_home(self):
+        current_major = self._java_major_version(self.java_cmd)
+        if current_major == ANDROID_GRADLE_JAVA_MAJOR:
+            return
+
+        java_runtime_bin = 'java.exe' if platform in ('win32', 'cygwin') else 'java'
+        java_bin = 'javac.exe' if platform in ('win32', 'cygwin') else 'javac'
+        keytool_bin = 'keytool.exe' if platform in ('win32', 'cygwin') else 'keytool'
+        current_java_home = self.buildozer.environ.get('JAVA_HOME')
+        seen = set()
+        for candidate in [current_java_home, *self._candidate_java_homes_for_selection()]:
+            if not candidate or candidate in seen:
+                continue
+            seen.add(candidate)
+            self.buildozer.environ['JAVA_HOME'] = candidate
+            self.java_cmd = self._locate_java(java_runtime_bin)
+            self.javac_cmd = self._locate_java(java_bin)
+            self.keytool_cmd = self._locate_java(keytool_bin)
+            major = self._java_major_version(self.java_cmd)
+            if major == ANDROID_GRADLE_JAVA_MAJOR:
+                if candidate != current_java_home:
+                    self.logger.info(
+                        'Using Java {} from {}'.format(
+                            ANDROID_GRADLE_JAVA_MAJOR, candidate
+                        )
+                    )
+                return
+
+        detected_java = current_major if current_major is not None else 'unknown'
+        raise BuildozerException(
+            'Android Gradle builds require Java {required}. Detected Java {detected}. '
+            'Install Java {required} (for example, pin update-alternatives to it) or '
+            'set JAVA_HOME to a compatible JDK before running buildozer.'.format(
+                required=ANDROID_GRADLE_JAVA_MAJOR,
+                detected=detected_java,
+            )
+        )
 
     def _locate_java(self, s):
         '''If JAVA_HOME is in the environ, return $JAVA_HOME/bin/s. Otherwise,

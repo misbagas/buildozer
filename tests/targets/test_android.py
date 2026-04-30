@@ -155,22 +155,67 @@ class TestTargetAndroid:
         assert not hasattr(target_android, "adb_args")
         assert not hasattr(target_android, "javac_cmd")
         assert "PATH" in buildozer.environ
-        with patch_buildops_checkbin() as m_checkbin:
+        with patch_buildops_checkbin() as m_checkbin, mock.patch(
+            'buildozer.targets.android.buildops.cmd'
+        ) as m_cmd:
+            m_cmd.return_value = mock.Mock(
+                stdout='',
+                stderr='javac 17.0.12\n',
+                return_code=0,
+            )
             target_android.check_requirements()
         assert m_checkbin.call_args_list == [
             mock.call("Git (git)", "git"),
             mock.call("Cython (cython)", "cython"),
+            mock.call("Java runtime (java)", "java"),
             mock.call("Java compiler (javac)", "javac"),
             mock.call("Java keytool (keytool)", "keytool"),
         ]
         assert target_android.adb_executable.endswith(".buildozer/android/platform/android-sdk/platform-tools/adb")
         assert target_android.adb_args == []
+        assert target_android.java_cmd == "java"
         assert target_android.javac_cmd == "javac"
         assert target_android.keytool_cmd == "keytool"
         assert buildozer.environ["PATH"].startswith(
             os.path.join(
                 target_android.apache_ant_dir, "bin")
         )
+
+    def test_check_requirements_prefers_java17(self):
+        """When the active JDK is too new, Buildozer should switch to Java 17."""
+        target_android = init_target(self.temp_dir)
+        buildozer = target_android.buildozer
+
+        def locate_java(_self, name):
+            java_home = _self.buildozer.environ.get('JAVA_HOME')
+            if java_home:
+                return os.path.join(java_home, 'bin', name)
+            return name
+
+        version_outputs = [
+            mock.Mock(stdout='', stderr='javac 26.0.1\n', return_code=0),
+            mock.Mock(stdout='', stderr='javac 17.0.12\n', return_code=0),
+        ]
+
+        with patch_buildops_checkbin(), \
+                mock.patch('buildozer.targets.android.buildops.cmd', side_effect=version_outputs) as m_cmd, \
+                mock.patch('buildozer.targets.android.platform', 'linux'), \
+                mock.patch.object(TargetAndroid, '_candidate_java_homes_from_unix', return_value=['/usr/lib/jvm/java-17-openjdk-amd64']), \
+                mock.patch.object(TargetAndroid, '_candidate_java_homes_from_path', return_value=[]), \
+                mock.patch.object(TargetAndroid, '_locate_java', autospec=True, side_effect=locate_java):
+            target_android.check_requirements()
+
+        assert m_cmd.call_count == 2
+        assert buildozer.environ['JAVA_HOME'] == '/usr/lib/jvm/java-17-openjdk-amd64'
+        assert target_android.java_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/java'
+        assert target_android.javac_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/javac'
+        assert target_android.keytool_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/keytool'
+
+    def test_extract_java_major_version_handles_26_0_1(self):
+        """JDK 26.0.1 should be parsed as major version 26."""
+        assert TargetAndroid._extract_java_major_version(
+            'openjdk version "26.0.1" 2026-04-15'
+        ) == 26
 
     def test_check_configuration_tokens(self):
         """Basic tests for the check_configuration_tokens() method."""
