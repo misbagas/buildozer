@@ -719,6 +719,7 @@ class TargetAndroid(Target):
         self.buildozer.environ.setdefault('PIP_DEFAULT_TIMEOUT', '120')
         self.buildozer.environ.setdefault('PIP_RETRIES', '10')
         self.buildozer.environ.setdefault('PIP_NO_INPUT', '1')
+        self.buildozer.environ.setdefault('GRADLE_USER_HOME', join(self.buildozer.global_buildozer_dir, 'gradle'))
 
         self._install_p4a()
 
@@ -1171,6 +1172,36 @@ class TargetAndroid(Target):
             for wl in p4a_whitelist:
                 fd.write(wl + '\n')
 
+    def _write_gradle_properties(self, dist_dir):
+        gradle_properties_fn = join(dist_dir, 'gradle.properties')
+        gradle_properties = {
+            'org.gradle.daemon': 'false',
+            'org.gradle.parallel': 'false',
+            'org.gradle.caching': 'true',
+            'org.gradle.workers.max': '2',
+            'org.gradle.jvmargs': '-Xmx4g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g',
+            'org.gradle.internal.http.connectionTimeout': '120000',
+            'org.gradle.internal.http.socketTimeout': '120000',
+            'android.useAndroidX': 'true',
+            'android.enableJetifier': 'true',
+        }
+
+        existing = {}
+        if buildops.file_exists(gradle_properties_fn):
+            with open(gradle_properties_fn, 'r', encoding='utf-8') as fd:
+                for line in fd:
+                    line = line.strip()
+                    if not line or line.startswith('#') or '=' not in line:
+                        continue
+                    key, value = line.split('=', 1)
+                    existing[key.strip()] = value.strip()
+
+        existing.update(gradle_properties)
+
+        with open(gradle_properties_fn, 'w', encoding='utf-8') as fd:
+            for key, value in existing.items():
+                fd.write(f'{key}={value}\n')
+
     def build_package(self):
         dist_name = self.buildozer.config.get('app', 'package.name')
         dist_dir = self.get_dist_dir(dist_name)
@@ -1204,6 +1235,7 @@ class TargetAndroid(Target):
 
         # generate the whitelist if needed
         self._generate_whitelist(dist_dir)
+        self._write_gradle_properties(dist_dir)
 
         # build the app
         build_cmd = [
