@@ -22,6 +22,7 @@ import time
 import tarfile
 from threading import Thread
 from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 from zipfile import ZipFile
 
 from buildozer.exceptions import BuildozerCommandException
@@ -416,20 +417,31 @@ def download(url, filename, cwd=None):
         },
     )
 
-    with urlopen(request) as response:
-        total_size = int(response.headers.get("Content-Length", 0))
-        block_size = 1024 * 1024  # 1 MB
-        bytes_read = 0
+    for attempt in range(5):
+        try:
+            with urlopen(request, timeout=120) as response:
+                total_size = int(response.headers.get("Content-Length", 0))
+                block_size = 1024 * 1024  # 1 MB
+                bytes_read = 0
 
-        with open(filename, "wb") as out_file:
-            # Read in blocks, so we can give a progress bar.
-            while True:
-                block = response.read(block_size)
-                if not block:
-                    break
-                out_file.write(block)
-                bytes_read += len(block)
+                with open(filename, "wb") as out_file:
+                    # Read in blocks, so we can give a progress bar.
+                    while True:
+                        block = response.read(block_size)
+                        if not block:
+                            break
+                        out_file.write(block)
+                        bytes_read += len(block)
 
-                _report_download_progress(bytes_read, total_size)
+                        _report_download_progress(bytes_read, total_size)
+            return filename
+        except (URLError, HTTPError, TimeoutError, OSError) as error:
+            LOGGER.error(
+                "Download failed on attempt {0}/5: {1}".format(attempt + 1, error)
+            )
+            file_remove(filename)
+            if attempt == 4:
+                raise
+            time.sleep(2 ** attempt)
 
     return filename

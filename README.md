@@ -8,6 +8,14 @@ Windows support for Android builds is experimental. For the most reliable
 native workflow on Windows, set `KIVY_WIN32_ANDROID_EXPERIMENTAL=1` and use a
 recent Python installation. iOS packaging still requires macOS.
 
+If Android recipe downloads fail with `curl 56 GnuTLS recv error (-9)`, try
+forcing Git to use HTTP/1.1 by setting `GIT_HTTP_VERSION=HTTP/1.1` before
+running Buildozer. This repo also sets that for p4a-managed git operations.
+
+Buildozer now also searches for modern OpenJDK installs more aggressively on
+Windows and applies retry/timeouts for pip and network downloads to better
+handle slow or unstable connections.
+
 The app developer provides a single "buildozer.spec" file, which describes the
 application's requirements and settings, such as title and icons. Buildozer can
 then create installable packages for Android, iOS, Windows, macOS and/or Linux.

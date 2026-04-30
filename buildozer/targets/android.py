@@ -350,24 +350,77 @@ class TargetAndroid(Target):
         if 'JAVA_HOME' in self.buildozer.environ:
             return
         import winreg
-        with winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE,
-                r"SOFTWARE\JavaSoft\Java Development Kit") as jdk:  # @UndefinedVariable
-            current_version, _type = winreg.QueryValueEx(
-                jdk, "CurrentVersion")  # @UndefinedVariable
-            with winreg.OpenKey(jdk, current_version) as cv:  # @UndefinedVariable
-                java_home, _type = winreg.QueryValueEx(
-                    cv, "JavaHome")  # @UndefinedVariable
-            self.buildozer.environ['JAVA_HOME'] = java_home
+        registry_keys = [
+            r"SOFTWARE\JavaSoft\Java Development Kit",
+            r"SOFTWARE\JavaSoft\JDK",
+            r"SOFTWARE\WOW6432Node\JavaSoft\Java Development Kit",
+            r"SOFTWARE\WOW6432Node\JavaSoft\JDK",
+            r"SOFTWARE\Eclipse Adoptium",
+            r"SOFTWARE\AdoptOpenJDK",
+        ]
+
+        def read_java_home(root, key_path):
+            try:
+                with winreg.OpenKey(root, key_path) as java_root:
+                    current_version, _type = winreg.QueryValueEx(java_root, "CurrentVersion")
+                    with winreg.OpenKey(java_root, current_version) as current_key:
+                        java_home, _type = winreg.QueryValueEx(current_key, "JavaHome")
+                        return java_home
+            except OSError:
+                return None
+
+        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for key_path in registry_keys:
+                java_home = read_java_home(root, key_path)
+                if java_home:
+                    self.buildozer.environ['JAVA_HOME'] = java_home
+                    return
+
+        for candidate in self._candidate_java_homes():
+            self.buildozer.environ['JAVA_HOME'] = candidate
+            return
+
+    def _candidate_java_homes(self):
+        candidates = []
+        for base_dir in (
+            os.environ.get('ProgramFiles', r'C:\Program Files'),
+            os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
+        ):
+            java_root = join(base_dir, 'Java')
+            if not os.path.isdir(java_root):
+                continue
+            for entry in os.listdir(java_root):
+                candidate = join(java_root, entry)
+                if not os.path.isdir(candidate):
+                    continue
+                if buildops.file_exists(join(candidate, 'bin', 'javac.exe')) and buildops.file_exists(join(candidate, 'bin', 'keytool.exe')):
+                    candidates.append(candidate)
+
+        def version_key(path):
+            name = basename(path)
+            match = re.search(r'(\d+(?:[._-]\d+)*)', name)
+            if match:
+                normalized = match.group(1).replace('_', '.').replace('-', '.')
+                return packaging.version.parse(normalized)
+            return packaging.version.parse('0')
+
+        return sorted(candidates, key=version_key, reverse=True)
 
     def _locate_java(self, s):
         '''If JAVA_HOME is in the environ, return $JAVA_HOME/bin/s. Otherwise,
         return s.
         '''
         if 'JAVA_HOME' in self.buildozer.environ:
-            return join(self.buildozer.environ['JAVA_HOME'], 'bin', s)
+            candidate = join(self.buildozer.environ['JAVA_HOME'], 'bin', s)
+            if buildops.file_exists(candidate):
+                return candidate
         else:
-            return s
+            candidate = s
+
+        located = which(candidate)
+        if located:
+            return located
+        return candidate
 
     def _install_apache_ant(self):
         ant_dir = self.apache_ant_dir
@@ -656,7 +709,19 @@ class TargetAndroid(Target):
             raise BuildozerException()
 
     def install_platform(self):
+        # GitHub/GnuTLS fetches used by python-for-android recipes can fail
+        # intermittently over HTTP/2 on some systems. Force a more stable
+        # transport for all p4a-managed git operations.
+        self.buildozer.environ.setdefault('GIT_HTTP_VERSION', 'HTTP/1.1')
+        self.buildozer.environ.setdefault('GIT_TERMINAL_PROMPT', '0')
+        self.buildozer.environ.setdefault('GIT_HTTP_LOW_SPEED_LIMIT', '1')
+        self.buildozer.environ.setdefault('GIT_HTTP_LOW_SPEED_TIME', '300')
+        self.buildozer.environ.setdefault('PIP_DEFAULT_TIMEOUT', '120')
+        self.buildozer.environ.setdefault('PIP_RETRIES', '10')
+        self.buildozer.environ.setdefault('PIP_NO_INPUT', '1')
+
         self._install_p4a()
+
         self._install_apache_ant()
         self._install_android_sdk()
         self._install_android_ndk()
