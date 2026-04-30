@@ -31,7 +31,7 @@ import ast
 from glob import glob
 import io
 from os import environ
-from os.path import exists, join, realpath, expanduser, basename, relpath
+from os.path import exists, join, realpath, expanduser, basename, relpath, dirname
 from platform import architecture
 import re
 import shlex
@@ -380,6 +380,10 @@ class TargetAndroid(Target):
             self.buildozer.environ['JAVA_HOME'] = candidate
             return
 
+        for candidate in self._candidate_java_homes_from_path():
+            self.buildozer.environ['JAVA_HOME'] = candidate
+            return
+
     def _candidate_java_homes(self):
         candidates = []
         for base_dir in (
@@ -405,6 +409,27 @@ class TargetAndroid(Target):
             return packaging.version.parse('0')
 
         return sorted(candidates, key=version_key, reverse=True)
+
+    def _candidate_java_homes_from_path(self):
+        candidates = []
+        for executable_name in ('javac.exe', 'javac', 'java.exe', 'java'):
+            executable_path = which(executable_name)
+            if not executable_path:
+                continue
+            bin_dir = dirname(executable_path)
+            java_home = dirname(bin_dir)
+            if buildops.file_exists(join(java_home, 'bin', 'javac.exe')) or buildops.file_exists(join(java_home, 'bin', 'javac')):
+                candidates.append(java_home)
+
+        def version_key(path):
+            name = basename(path)
+            match = re.search(r'(\d+(?:[._-]\d+)*)', name)
+            if match:
+                normalized = match.group(1).replace('_', '.').replace('-', '.')
+                return packaging.version.parse(normalized)
+            return packaging.version.parse('0')
+
+        return sorted(set(candidates), key=version_key, reverse=True)
 
     def _locate_java(self, s):
         '''If JAVA_HOME is in the environ, return $JAVA_HOME/bin/s. Otherwise,
