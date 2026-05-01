@@ -182,8 +182,8 @@ class TestTargetAndroid:
                 target_android.apache_ant_dir, "bin")
         )
 
-    def test_check_requirements_prefers_java17(self):
-        """When the active JDK is too new, Buildozer should switch to Java 17."""
+    def test_check_requirements_accepts_latest_jdk(self):
+        """Buildozer should accept the active/latest JDK and keep it on JAVA_HOME."""
         target_android = init_target(self.temp_dir)
         buildozer = target_android.buildozer
 
@@ -193,24 +193,17 @@ class TestTargetAndroid:
                 return os.path.join(java_home, 'bin', name)
             return name
 
-        version_outputs = [
-            mock.Mock(stdout='', stderr='javac 26.0.1\n', return_code=0),
-            mock.Mock(stdout='', stderr='javac 17.0.12\n', return_code=0),
-        ]
-
         with patch_buildops_checkbin(), \
-                mock.patch('buildozer.targets.android.buildops.cmd', side_effect=version_outputs) as m_cmd, \
                 mock.patch('buildozer.targets.android.platform', 'linux'), \
-                mock.patch.object(TargetAndroid, '_candidate_java_homes_from_unix', return_value=['/usr/lib/jvm/java-17-openjdk-amd64']), \
+                mock.patch.object(TargetAndroid, '_candidate_java_homes_from_unix', return_value=['/usr/lib/jvm/java-26.0.1-openjdk-amd64']), \
                 mock.patch.object(TargetAndroid, '_candidate_java_homes_from_path', return_value=[]), \
                 mock.patch.object(TargetAndroid, '_locate_java', autospec=True, side_effect=locate_java):
             target_android.check_requirements()
 
-        assert m_cmd.call_count == 2
-        assert buildozer.environ['JAVA_HOME'] == '/usr/lib/jvm/java-17-openjdk-amd64'
-        assert target_android.java_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/java'
-        assert target_android.javac_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/javac'
-        assert target_android.keytool_cmd == '/usr/lib/jvm/java-17-openjdk-amd64/bin/keytool'
+        assert buildozer.environ['JAVA_HOME'] == '/usr/lib/jvm/java-26.0.1-openjdk-amd64'
+        assert target_android.java_cmd == '/usr/lib/jvm/java-26.0.1-openjdk-amd64/bin/java'
+        assert target_android.javac_cmd == '/usr/lib/jvm/java-26.0.1-openjdk-amd64/bin/javac'
+        assert target_android.keytool_cmd == '/usr/lib/jvm/java-26.0.1-openjdk-amd64/bin/keytool'
 
     def test_extract_java_major_version_handles_26_0_1(self):
         """JDK 26.0.1 should be parsed as major version 26."""
@@ -285,6 +278,28 @@ class TestTargetAndroid:
                 ]
             )
         ]
+
+    def test_build_package_uses_android_ndk_api(self):
+        """The `android.ndk_api` config should be passed to the p4a build command."""
+        target_android = init_target(self.temp_dir, {
+            'android.ndk_api': '26'
+        })
+        m_execute_build_package = call_build_package(target_android)
+        assert ('--ndk-api', '26') in m_execute_build_package.call_args_list[0].args[0]
+
+    def test_write_gradle_properties_includes_java_home(self):
+        """Gradle should inherit the configured JAVA_HOME when it is set."""
+        target_android = init_target(self.temp_dir)
+        target_android.buildozer.environ['JAVA_HOME'] = '/usr/lib/jvm/java-26.0.1-openjdk-amd64'
+        dist_dir = os.path.join(self.temp_dir.name, 'dist')
+        os.makedirs(dist_dir, exist_ok=True)
+
+        target_android._write_gradle_properties(dist_dir)
+
+        with open(os.path.join(dist_dir, 'gradle.properties'), encoding='utf-8') as fd:
+            content = fd.read()
+
+        assert 'org.gradle.java.home=/usr/lib/jvm/java-26.0.1-openjdk-amd64' in content
 
     def test_execute_build_package__debug__apk(self):
         """Basic tests for the execute_build_package() method. (in debug mode)"""

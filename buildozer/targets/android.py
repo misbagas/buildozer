@@ -60,7 +60,6 @@ DEPRECATED_TOKENS = (('app', 'android.sdk'), )
 DEFAULT_SDK_TAG = '6514223'
 
 DEFAULT_ARCHS = ['arm64-v8a', 'armeabi-v7a']
-ANDROID_GRADLE_JAVA_MAJOR = 17
 
 MSG_P4A_RECOMMENDED_NDK_ERROR = (
     "WARNING: Unable to find recommended Android NDK for current "
@@ -512,10 +511,6 @@ class TargetAndroid(Target):
         return self._extract_java_major_version(version_output)
 
     def _select_supported_java_home(self):
-        current_major = self._java_major_version(self.java_cmd)
-        if current_major == ANDROID_GRADLE_JAVA_MAJOR:
-            return
-
         java_runtime_bin = 'java.exe' if platform in ('win32', 'cygwin') else 'java'
         java_bin = 'javac.exe' if platform in ('win32', 'cygwin') else 'javac'
         keytool_bin = 'keytool.exe' if platform in ('win32', 'cygwin') else 'keytool'
@@ -529,25 +524,11 @@ class TargetAndroid(Target):
             self.java_cmd = self._locate_java(java_runtime_bin)
             self.javac_cmd = self._locate_java(java_bin)
             self.keytool_cmd = self._locate_java(keytool_bin)
-            major = self._java_major_version(self.java_cmd)
-            if major == ANDROID_GRADLE_JAVA_MAJOR:
-                if candidate != current_java_home:
-                    self.logger.info(
-                        'Using Java {} from {}'.format(
-                            ANDROID_GRADLE_JAVA_MAJOR, candidate
-                        )
-                    )
-                return
+            if candidate != current_java_home:
+                self.logger.info('Using Java from {}'.format(candidate))
+            return
 
-        detected_java = current_major if current_major is not None else 'unknown'
-        raise BuildozerException(
-            'Android Gradle builds require Java {required}. Detected Java {detected}. '
-            'Install Java {required} (for example, pin update-alternatives to it) or '
-            'set JAVA_HOME to a compatible JDK before running buildozer.'.format(
-                required=ANDROID_GRADLE_JAVA_MAJOR,
-                detected=detected_java,
-            )
-        )
+        # Keep the currently configured Java if no alternate JAVA_HOME was found.
 
     def _locate_java(self, s):
         '''If JAVA_HOME is in the environ, return $JAVA_HOME/bin/s. Otherwise,
@@ -1352,6 +1333,10 @@ class TargetAndroid(Target):
             'android.enableJetifier': 'true',
         }
 
+        java_home = self.buildozer.environ.get('JAVA_HOME')
+        if java_home:
+            gradle_properties['org.gradle.java.home'] = java_home
+
         existing = {}
         if buildops.file_exists(gradle_properties_fn):
             with open(gradle_properties_fn, 'r', encoding='utf-8') as fd:
@@ -1410,7 +1395,7 @@ class TargetAndroid(Target):
             ("--package", package),
             ("--minsdk", config.getdefault('app', 'android.minapi',
                                            self.android_minapi)),
-            ("--ndk-api", config.getdefault('app', 'android.minapi',
+            ("--ndk-api", config.getdefault('app', 'android.ndk_api',
                                             self.android_minapi)),
             ("--private", self.buildozer.app_dir),
         ]
