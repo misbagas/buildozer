@@ -48,6 +48,10 @@ Python versions up to and including 3.12, the develop version requires Python 3.
 latest fixes but is still in development. The develop version is required for apps submitted to the 
 Android Store.
 
+Buildozer selects the p4a branch from the active Python runtime automatically: Python 3.12 and earlier
+default to ``master``, while Python 3.13 and newer default to ``develop``. Android builds also require
+Java 17; newer JDKs should be switched to Java 17 with ``update-alternatives`` or by setting ``JAVA_HOME``.
+
 To use p4a master
 """""""""""""""""
 

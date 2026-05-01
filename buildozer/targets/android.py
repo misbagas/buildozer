@@ -73,7 +73,7 @@ class TargetAndroid(Target):
     targetname = 'android'
     p4a_directory_name = "python-for-android"
     p4a_fork = 'kivy'
-    p4a_branch = 'master'
+    p4a_branch = 'develop' if sys.version_info >= (3, 13) else 'master'
     p4a_commit = 'HEAD'
     p4a_recommended_ndk_version = None
     extra_p4a_args = ''
@@ -978,6 +978,8 @@ class TargetAndroid(Target):
                     cwd=p4a_dir,
                     env=self.buildozer.environ)
 
+        self._refresh_python_build_toolchain()
+
         # also install dependencies (currently, only setup.py knows about it)
         # let's extract them.
         try:
@@ -997,6 +999,27 @@ class TargetAndroid(Target):
         buildops.cmd(
             [executable, "-m", "pip", "install", "-q", *options, *deps],
             env=self.buildozer.environ)
+
+    def _refresh_python_build_toolchain(self):
+        options = ["--user"]
+        if "VIRTUAL_ENV" in os.environ or "CONDA_PREFIX" in os.environ:
+            options = []
+        buildops.cmd(
+            [
+                executable,
+                "-m",
+                "pip",
+                "install",
+                "-q",
+                "--upgrade",
+                *options,
+                "pip",
+                "setuptools>=64",
+                "wheel",
+                "cython<3.0",
+            ],
+            env=self.buildozer.environ,
+        )
 
     def compile_platform(self):
         app_requirements = self.buildozer.config.getlist(

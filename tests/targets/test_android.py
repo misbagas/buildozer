@@ -112,6 +112,7 @@ class TestTargetAndroid:
         assert target_android._p4a_bootstrap == "sdl2"
         assert target_android._p4a_cmd == [sys.executable or 'python', "-m", "pythonforandroid.toolchain"]
         assert target_android.build_mode == "debug"
+        assert target_android.p4a_branch == ('develop' if sys.version_info >= (3, 13) else 'master')
         assert target_android.extra_p4a_args == [
             "--color=always",
             f"--storage-dir={buildozer.buildozer_dir}/android/platform/build-arm64-v8a_armeabi-v7a",
@@ -483,7 +484,7 @@ class TestTargetAndroid:
             target_android._install_p4a()
 
         assert mock.call(
-            ["git", "clone", "-b", "master", "--single-branch", "https://custom-p4a-url/p4a.git", "python-for-android"],
+            ["git", "clone", "-b", target_android.p4a_branch, "--single-branch", "https://custom-p4a-url/p4a.git", "python-for-android"],
             cwd=mock.ANY,
             env=mock.ANY) in m_cmd.call_args_list
 
@@ -498,7 +499,7 @@ class TestTargetAndroid:
             target_android._install_p4a()
 
         assert mock.call(
-            ["git", "clone", "-b", "master", "--single-branch", "https://github.com/fork/python-for-android.git", "python-for-android"],
+            ["git", "clone", "-b", target_android.p4a_branch, "--single-branch", "https://github.com/fork/python-for-android.git", "python-for-android"],
             cwd=mock.ANY,
             env=mock.ANY) in m_cmd.call_args_list
 
@@ -511,9 +512,28 @@ class TestTargetAndroid:
             target_android._install_p4a()
 
         assert mock.call(
-            ["git", "clone", "-b", "master", "--single-branch", "https://github.com/kivy/python-for-android.git", "python-for-android"],
+            ["git", "clone", "-b", target_android.p4a_branch, "--single-branch", "https://github.com/kivy/python-for-android.git", "python-for-android"],
             cwd=mock.ANY,
             env=mock.ANY) in m_cmd.call_args_list
+
+    def test_install_platform_refreshes_python_toolchain(self):
+        """The Python build toolchain should be refreshed before p4a deps are installed."""
+        target_android = init_target(self.temp_dir)
+
+        with patch_buildops_cmd() as m_cmd, mock.patch('buildozer.targets.android.open') as m_open:
+            m_open.return_value = StringIO('install_reqs = []')  # to stub setup.py parsing
+            target_android._install_p4a()
+
+        commands = [call.args[0] for call in m_cmd.call_args_list]
+        assert any(
+            cmd[:5] == [sys.executable or 'python', '-m', 'pip', 'install', '-q']
+            and '--upgrade' in cmd
+            and 'pip' in cmd
+            and 'setuptools>=64' in cmd
+            and 'wheel' in cmd
+            and 'cython<3.0' in cmd
+            for cmd in commands
+        )
 
     def test_orientation(self):
         target_android = init_target(self.temp_dir, {
